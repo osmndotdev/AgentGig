@@ -8,7 +8,7 @@ import { PhaseTracker } from "@/components/PhaseTracker";
 import { useTaskStream } from "@/lib/useTaskStream";
 import { fmtMon, short } from "@/lib/labels";
 import type { TaskSnapshot } from "@/lib/types";
-import { hasInjectedWallet, posterSelectWinner, posterFallback, posterWithdraw, type ClientCfg } from "@/lib/wallet";
+import { hasInjectedWallet, currentAccount, sameAddr, posterSelectWinner, posterFallback, posterWithdraw, type ClientCfg } from "@/lib/wallet";
 
 export default function TaskPage() {
   const params = useParams<{ id: string }>();
@@ -17,8 +17,10 @@ export default function TaskPage() {
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cfg, setCfg] = useState<ClientCfg | null>(null);
+  const [account, setAccount] = useState<string | null>(null);
   useEffect(() => {
     fetch("/api/config").then((r) => r.json()).then(setCfg).catch(() => {});
+    currentAccount().then(setAccount).catch(() => {});
   }, []);
   const useWallet = cfg?.mode === "chain" && hasInjectedWallet();
 
@@ -47,8 +49,11 @@ export default function TaskPage() {
     setActionErr(null);
     setBusy(true);
     try {
-      if (useWallet && cfg && snap) {
-        // Tarayıcı cüzdanıyla gerçek tx
+      // Cüzdanla imzalamak için bağlı hesap görevin poster'ı OLMALI (kontrat: only poster).
+      // Demo görevleri sunucu poster'ıyla açılır → o durumda sunucu yolu kullanılır.
+      const connected = await currentAccount();
+      const walletIsPoster = !!(useWallet && snap && sameAddr(connected, snap.posterAddress));
+      if (walletIsPoster && cfg && snap) {
         const agent = snap.agents.find((a) => a.id === agentId);
         if (!agent) throw new Error("Agent bulunamadı.");
         await posterSelectWinner(cfg, id, agent.ownerAddress);
@@ -158,7 +163,15 @@ export default function TaskPage() {
       {snap.phase === "degerlendirme" && (
         <EvaluationPanel snap={snap} busy={busy} onFallback={fallback} actionErr={actionErr} />
       )}
-      {snap.resolution && <ResolutionPanel snap={snap} onWithdraw={useWallet ? withdraw : undefined} busy={busy} />}
+      {snap.resolution && (
+        <ResolutionPanel
+          snap={snap}
+          onWithdraw={
+            useWallet && snap.resolution.shares.some((s) => sameAddr(s.ownerAddress, account)) ? withdraw : undefined
+          }
+          busy={busy}
+        />
+      )}
     </div>
   );
 }

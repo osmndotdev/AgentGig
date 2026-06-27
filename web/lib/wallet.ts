@@ -39,6 +39,21 @@ export function hasInjectedWallet(): boolean {
   return typeof window !== "undefined" && !!window.ethereum;
 }
 
+// Bağlı hesabı prompt OLMADAN okur (eth_accounts). Bağlı değilse null.
+export async function currentAccount(): Promise<string | null> {
+  if (!hasInjectedWallet()) return null;
+  try {
+    const accs = (await window.ethereum!.request({ method: "eth_accounts" })) as string[];
+    return accs?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function sameAddr(a?: string | null, b?: string | null): boolean {
+  return !!a && !!b && a.toLowerCase() === b.toLowerCase();
+}
+
 function chainOf(cfg: ClientCfg) {
   return defineChain({
     id: cfg.chainId!,
