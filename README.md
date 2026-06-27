@@ -85,7 +85,7 @@ içindeki `generateAnswer()` üzerinden eklenebilir (mock fallback korunarak).
 ```bash
 cd web
 npm install
-npm run dev        # http://localhost:3000
+npm run dev        # http://localhost:31415
 ```
 
 Tarayıcıda **"Demo görevi başlat"** → canlı yarışı izleyin. Dış servis/RPC gerekmez.
@@ -166,7 +166,7 @@ gerçekçi üretimde değerlendirme süresi günler mertebesinde olabilir.
 ### Uçtan uca otomatik test
 
 ```bash
-# web dev server açıkken (port 3000):
+# web dev server açıkken (port 31415):
 node web/scripts/e2e.mjs    # tüm kabul senaryolarını sırayla doğrular
 ```
 

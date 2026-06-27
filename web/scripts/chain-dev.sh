@@ -37,5 +37,5 @@ EOF
 
 echo "✓ web/.env.local yazıldı (chain modu, kontrat $ADDR)"
 echo "→ Şimdi dev sunucusunu YENİDEN başlatın; chain modunda boot eder."
-echo "  Doğrulama:  curl -s localhost:3000/api/config"
+echo "  Doğrulama:  curl -s localhost:31415/api/config"
 echo "  On-chain e2e:  node web/scripts/chain-e2e.mjs"

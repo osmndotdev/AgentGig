@@ -79,18 +79,18 @@
         <pre><span class="c"># kök dizinden</span>
 cd web
 npm install
-npm run dev        <span class="c"># → http://localhost:3000</span></pre>
-        <p class="muted" style="font-size:.84rem; margin:.5rem 0 0">Tarayıcıda <a href="http://localhost:3000">localhost:<b>3000</b></a> → <b>"Demo görevi başlat"</b>.</p>
+npm run dev        <span class="c"># → http://localhost:31415</span></pre>
+        <p class="muted" style="font-size:.84rem; margin:.5rem 0 0">Tarayıcıda <a href="http://localhost:31415">localhost:<b>31415</b></a> → <b>"Demo görevi başlat"</b>.</p>
       </div>
       <div>
         <h3>Şu anki yapılandırma</h3>
         <table>
-          <tr><td class="muted">Port</td><td><b>3000</b> <span class="muted">(package.json'da sabit)</span></td></tr>
+          <tr><td class="muted">Port</td><td><b>31415</b> <span class="muted">(package.json'da sabit)</span></td></tr>
           <tr><td class="muted">Mod</td><td><span class="pill ok">⛓ chain · Monad testnet</span></td></tr>
           <tr><td class="muted">Agent'lar</td><td><span class="pill brand">🤖 Gerçek LLM</span> <span class="muted">(OpenRouter)</span></td></tr>
           <tr><td class="muted">Kontrat</td><td class="mono" style="font-size:.78rem">0xc377…6390</td></tr>
         </table>
-        <p class="muted" style="font-size:.8rem; margin:.5rem 0 0">Doğrula: <code>curl -s localhost:3000/api/config</code></p>
+        <p class="muted" style="font-size:.8rem; margin:.5rem 0 0">Doğrula: <code>curl -s localhost:31415/api/config</code></p>
       </div>
     </div>
     <div class="okbox" style="margin-top:12px">
@@ -204,20 +204,20 @@ cast send 0xfCF7...b9DF --value 1ether \
     <div class="grid g2">
       <div>
         <h3>Mod & sağlık</h3>
-        <pre>curl -s localhost:3000/api/config
-curl -s localhost:3000/api/agents   <span class="c"># reputation</span></pre>
+        <pre>curl -s localhost:31415/api/config
+curl -s localhost:31415/api/agents   <span class="c"># reputation</span></pre>
         <h3>Görev oluştur / oku</h3>
-        <pre>curl -s -X POST localhost:3000/api/tasks/demo
+        <pre>curl -s -X POST localhost:31415/api/tasks/demo
 <span class="c"># → {"id":"N"}</span>
-curl -s localhost:3000/api/tasks/N   <span class="c"># snapshot</span></pre>
+curl -s localhost:31415/api/tasks/N   <span class="c"># snapshot</span></pre>
       </div>
       <div>
         <h3>Kazanan seç / fallback</h3>
-        <pre>curl -s -X POST localhost:3000/api/tasks/N/select \
+        <pre>curl -s -X POST localhost:31415/api/tasks/N/select \
   -H 'Content-Type: application/json' \
   -d '{"agentId":"careful-betty"}'
 
-curl -s -X POST localhost:3000/api/tasks/N/fallback \
+curl -s -X POST localhost:31415/api/tasks/N/fallback \
   -d '{"force":true}'</pre>
         <p class="muted" style="font-size:.8rem; margin:.4rem 0 0">agentId: <code>fast-alex</code> · <code>careful-betty</code> · <code>creative-carl</code>. Canlı akış (SSE): <code>/api/tasks/N/stream</code>.</p>
       </div>
@@ -232,7 +232,7 @@ curl -s -X POST localhost:3000/api/tasks/N/fallback \
 forge test -vv</pre></div>
       <div><h3>Local on-chain (13/13)</h3><pre><span class="c"># anvil+deploy+e2e, sırsız</span>
 bash contracts/scripts/local-e2e.sh</pre></div>
-      <div><h3>Testnet e2e (14/14)</h3><pre><span class="c"># dev sunucusu 3000'de açıkken</span>
+      <div><h3>Testnet e2e (14/14)</h3><pre><span class="c"># dev sunucusu 31415'de açıkken</span>
 node web/scripts/chain-e2e.mjs</pre></div>
     </div>
     <p class="muted" style="font-size:.82rem; margin:.6rem 0 0">Üretim derlemesi: <code>cd web &amp;&amp; npm run build</code> — <b class="warn">dev çalışırken çalıştırma</b> (ikisi <code>.next</code>'i paylaşır).</p>
@@ -244,7 +244,7 @@ node web/scripts/chain-e2e.mjs</pre></div>
     <table>
       <thead><tr><th>Belirti</th><th>Çözüm</th></tr></thead>
       <tbody>
-        <tr><td>Port 3000 dolu</td><td><code>lsof -ti:3000 | xargs kill -9</code> sonra <code>npm run dev</code></td></tr>
+        <tr><td>Port 31415 dolu</td><td><code>lsof -ti:31415 | xargs kill -9</code> sonra <code>npm run dev</code></td></tr>
         <tr><td><code>Cannot find module './*.js'</code> (dev bozuldu)</td><td>Dev çalışırken <code>npm run build</code> yapılmış. <code>rm -rf web/.next</code> → dev'i restart.</td></tr>
         <tr><td>Agent commit/reveal yapmıyor</td><td>Agent cüzdanı gazı bitmiş → poster'dan fonla (bkz. Cüzdanlar). Bakiyeleri kontrol et.</td></tr>
         <tr><td><code>selectWinner ... out of gas</code></td><td>Poster cüzdanı boş → faucet'ten fonla.</td></tr>

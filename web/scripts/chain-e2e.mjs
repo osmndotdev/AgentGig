@@ -1,7 +1,7 @@
 // On-chain mod uçtan uca: HTTP API → dispatch → chainEngine → AgentGig.sol (anvil).
 // Sunucu chain modunda ve anvil + deploy hazır olmalı. Poster aksiyonları headless
 // posterKey ile sunucu tarafında imzalanır (tarayıcı cüzdanı simülasyonu).
-const BASE = process.env.BASE ?? "http://localhost:3000";
+const BASE = process.env.BASE ?? "http://localhost:31415";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, body: t ? JSON.parse(t) : {} }; } catch { return { status: r.status, body: { _raw: t.slice(0, 200) } }; } };
 let P = 0, F = 0;

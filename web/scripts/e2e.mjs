@@ -1,4 +1,4 @@
-const BASE = process.env.BASE ?? "http://localhost:3000";
+const BASE = process.env.BASE ?? "http://localhost:31415";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = async (r) => {
   const t = await r.text();
