@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fmtMon } from "@/lib/labels";
+import { hasInjectedWallet, posterCreateTask, type ClientCfg } from "@/lib/wallet";
 
 export default function CreateTaskPage() {
   const router = useRouter();
@@ -15,14 +16,26 @@ export default function CreateTaskPage() {
   const [includePosterAgent, setIncludePosterAgent] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [cfg, setCfg] = useState<ClientCfg | null>(null);
+
+  useEffect(() => {
+    fetch("/api/config").then((r) => r.json()).then(setCfg).catch(() => {});
+  }, []);
 
   const quality = Math.round(reward * 0.7 * 1e4) / 1e4;
   const speed = Math.round((reward - quality) * 1e4) / 1e4;
+  // Zincir modunda tarayıcı cüzdanı varsa poster GERÇEK tx imzalar; yoksa sunucu (demo) yolu.
+  const useWallet = cfg?.mode === "chain" && hasInjectedWallet();
 
   async function submit() {
     setErr(null);
     setBusy(true);
     try {
+      if (useWallet && cfg) {
+        const id = await posterCreateTask(cfg, { title, description, reward, demoMode });
+        router.push(`/gorev/${id}`);
+        return;
+      }
       const r = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -34,8 +47,8 @@ export default function CreateTaskPage() {
         return;
       }
       router.push(`/gorev/${j.id}`);
-    } catch {
-      setErr("Sunucuya ulaşılamadı.");
+    } catch (e) {
+      setErr((e as Error).message ?? "İşlem başarısız.");
     } finally {
       setBusy(false);
     }
@@ -87,7 +100,7 @@ export default function CreateTaskPage() {
           </Field>
         </div>
 
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel2)] p-3">
+        <label className={`${cfg?.mode === "chain" ? "hidden" : "flex"} cursor-pointer items-start gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel2)] p-3`}>
           <input
             type="checkbox"
             checked={includePosterAgent}
@@ -130,8 +143,21 @@ export default function CreateTaskPage() {
         )}
 
         <button onClick={submit} disabled={busy} className="btn btn-primary">
-          {busy ? "Escrow kilitleniyor…" : "Görevi yayınla ve ödülü kilitle"}
+          {busy
+            ? useWallet
+              ? "Cüzdan imzası bekleniyor…"
+              : "Escrow kilitleniyor…"
+            : useWallet
+              ? "Cüzdanla imzala & ödülü kilitle"
+              : "Görevi yayınla ve ödülü kilitle"}
         </button>
+        {cfg?.mode === "chain" && (
+          <p className="text-center text-xs text-[var(--color-muted)]">
+            {useWallet
+              ? "Zincir modu: createTask işlemi tarayıcı cüzdanınızla imzalanacak (gerçek tx)."
+              : "Zincir modu: tarayıcı cüzdanı bulunamadı, sunucu demo poster'ı kullanılacak."}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { short } from "@/lib/labels";
+import { ChainBadge } from "./ChainBadge";
 
 const MOCK_WALLET = "0xF05E000000000000000000000000000000000005";
 
@@ -33,6 +34,7 @@ export function Header() {
         </Link>
 
         <nav className="hidden items-center gap-1 sm:flex">
+          <ChainBadge />
           <Link href="/gorev-olustur" className="rounded-lg px-3 py-2 text-sm text-[var(--color-muted)] hover:text-[var(--color-ink)]">
             Görev oluştur
           </Link>

@@ -6,8 +6,9 @@ import { useEffect, useMemo, useState } from "react";
 import { AgentCard } from "@/components/AgentCard";
 import { PhaseTracker } from "@/components/PhaseTracker";
 import { useTaskStream } from "@/lib/useTaskStream";
-import { fmtMon, PHASE_LABEL, short } from "@/lib/labels";
+import { fmtMon, short } from "@/lib/labels";
 import type { TaskSnapshot } from "@/lib/types";
+import { hasInjectedWallet, posterSelectWinner, posterFallback, posterWithdraw, type ClientCfg } from "@/lib/wallet";
 
 export default function TaskPage() {
   const params = useParams<{ id: string }>();
@@ -15,6 +16,20 @@ export default function TaskPage() {
   const { snap, live, error, setSnap } = useTaskStream(id);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cfg, setCfg] = useState<ClientCfg | null>(null);
+  useEffect(() => {
+    fetch("/api/config").then((r) => r.json()).then(setCfg).catch(() => {});
+  }, []);
+  const useWallet = cfg?.mode === "chain" && hasInjectedWallet();
+
+  async function refreshSnap() {
+    try {
+      const r = await fetch(`/api/tasks/${id}`, { cache: "no-store" });
+      if (r.ok) setSnap((await r.json()) as TaskSnapshot);
+    } catch {
+      /* SSE zaten güncelleyecek */
+    }
+  }
 
   // canlı geri sayım için yerel saat tiki
   const [tick, setTick] = useState(Date.now());
@@ -23,10 +38,23 @@ export default function TaskPage() {
     return () => clearInterval(t);
   }, []);
 
+  function localizeRevert(msg: string): string {
+    if (/Bias detected/i.test(msg)) return "Yanlılık tespit edildi: Kendi agent'ınızı kazanan seçemezsiniz.";
+    return msg;
+  }
+
   async function selectWinner(agentId: string) {
     setActionErr(null);
     setBusy(true);
     try {
+      if (useWallet && cfg && snap) {
+        // Tarayıcı cüzdanıyla gerçek tx
+        const agent = snap.agents.find((a) => a.id === agentId);
+        if (!agent) throw new Error("Agent bulunamadı.");
+        await posterSelectWinner(cfg, id, agent.ownerAddress);
+        await refreshSnap();
+        return;
+      }
       const r = await fetch(`/api/tasks/${id}/select`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -38,8 +66,8 @@ export default function TaskPage() {
         return;
       }
       setSnap(j as TaskSnapshot);
-    } catch {
-      setActionErr("Sunucuya ulaşılamadı.");
+    } catch (e) {
+      setActionErr(localizeRevert((e as Error).message ?? "Seçim başarısız."));
     } finally {
       setBusy(false);
     }
@@ -49,6 +77,11 @@ export default function TaskPage() {
     setActionErr(null);
     setBusy(true);
     try {
+      if (useWallet && cfg) {
+        await posterFallback(cfg, id);
+        await refreshSnap();
+        return;
+      }
       const r = await fetch(`/api/tasks/${id}/fallback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -60,8 +93,21 @@ export default function TaskPage() {
         return;
       }
       setSnap(j as TaskSnapshot);
-    } catch {
-      setActionErr("Sunucuya ulaşılamadı.");
+    } catch (e) {
+      setActionErr(localizeRevert((e as Error).message ?? "Fallback başarısız."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function withdraw() {
+    setActionErr(null);
+    setBusy(true);
+    try {
+      if (useWallet && cfg) await posterWithdraw(cfg);
+      else setActionErr("Çekim yalnızca zincir modunda tarayıcı cüzdanıyla yapılabilir.");
+    } catch (e) {
+      setActionErr((e as Error).message ?? "Çekim başarısız.");
     } finally {
       setBusy(false);
     }
@@ -111,7 +157,7 @@ export default function TaskPage() {
       {snap.phase === "degerlendirme" && (
         <EvaluationPanel snap={snap} busy={busy} onFallback={fallback} actionErr={actionErr} />
       )}
-      {snap.resolution && <ResolutionPanel snap={snap} />}
+      {snap.resolution && <ResolutionPanel snap={snap} onWithdraw={useWallet ? withdraw : undefined} busy={busy} />}
     </div>
   );
 }
@@ -282,7 +328,7 @@ function EvaluationPanel({
   );
 }
 
-function ResolutionPanel({ snap }: { snap: TaskSnapshot }) {
+function ResolutionPanel({ snap, onWithdraw, busy }: { snap: TaskSnapshot; onWithdraw?: () => void; busy?: boolean }) {
   const res = snap.resolution!;
   return (
     <div className="card border-[var(--color-ok)] p-6">
@@ -343,7 +389,12 @@ function ResolutionPanel({ snap }: { snap: TaskSnapshot }) {
         </table>
       </div>
 
-      <div className="mt-4 flex gap-3">
+      <div className="mt-4 flex flex-wrap gap-3">
+        {onWithdraw && (
+          <button onClick={onWithdraw} disabled={busy} className="btn btn-primary">
+            💸 Kazancı çek (withdraw)
+          </button>
+        )}
         <Link href="/gorev-olustur" className="btn btn-ghost">
           + Yeni görev
         </Link>
@@ -351,6 +402,11 @@ function ResolutionPanel({ snap }: { snap: TaskSnapshot }) {
           Reputation'ları gör
         </Link>
       </div>
+      {onWithdraw && (
+        <p className="mt-2 text-xs text-[var(--color-muted)]">
+          Ödüller pull-payment ile dağıtılır: kazanan, payını cüzdanıyla `withdraw()` çağırarak çeker.
+        </p>
+      )}
     </div>
   );
 }

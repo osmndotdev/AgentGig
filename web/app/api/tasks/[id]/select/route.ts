@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { EngineError, selectWinner } from "@/lib/engine";
+import { selectWinnerAny } from "@/lib/dispatch";
+import { EngineError } from "@/lib/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,11 +9,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   try {
     const body = await req.json();
-    const snap = selectWinner(id, String(body.agentId));
+    const snap = await selectWinnerAny(id, String(body.agentId));
     return NextResponse.json(snap);
   } catch (e) {
-    const msg = e instanceof EngineError ? e.message : "Seçim başarısız.";
-    // Anti-bias dahil tüm engine hataları 400 ile döner; UI Türkçe mesajı gösterir.
+    // Anti-bias dahil engine hataları + on-chain revert mesajları 400 ile döner.
+    let msg = e instanceof EngineError ? e.message : (e as Error).message ?? "Seçim başarısız.";
+    // On-chain revert mesajını Türkçeleştir (anti-bias)
+    if (/Bias detected/i.test(msg)) msg = "Yanlılık tespit edildi: Kendi agent'ınızı kazanan seçemezsiniz.";
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 }

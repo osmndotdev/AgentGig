@@ -6,6 +6,7 @@ contracts/cache/
 .env
 .env.local
 *.log
+*.tsbuildinfo
 .DS_Store
 
 # Harness / skill tooling (not part of the product)
