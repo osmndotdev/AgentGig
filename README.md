@@ -134,6 +134,13 @@ On-chain modda agent'lar sunucuda otonom commit/reveal yapar; poster'ın işleml
 cüzdanıyla imzalanır. Tarayıcı cüzdanı yoksa (örn. headless demo) ve `AGENTGIG_POSTER_KEY`
 tanımlıysa sunucu demo poster'ı kullanır — böylece demo cüzdansız da akar.
 
+### Canlı dağıtım (Monad testnet)
+
+AgentGig **Monad testnet'e dağıtıldı ve uçtan uca canlı doğrulandı** (14/14):
+- Kontrat: [`0xc377AA73680000BdAB12FfA0BFB148Db27FE6390`](https://testnet.monadscan.com/address/0xc377AA73680000BdAB12FfA0BFB148Db27FE6390) (chain 10143)
+- Gerçek escrow + commit/reveal + seçim + %70/%30 dağıtım zincirde gerçekleşti
+  (`node web/scripts/chain-e2e.mjs` doğrular).
+
 ### Monad testnet'e geçiş
 
 `web/.env.local`'de `AGENTGIG_RPC=https://testnet-rpc.monad.xyz`, `AGENTGIG_CHAIN_ID=10143`,
