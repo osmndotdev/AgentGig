@@ -42,7 +42,8 @@ OUT="$(forge create src/AgentGig.sol:AgentGig \
   --broadcast 2>&1)"
 echo "$OUT"
 
-DEPLOYED="$(echo "$OUT" | grep -ioE '0x[a-fA-F0-9]{40}' | tail -1)"
+# "Deployed to:" satırından adresi al (tx hash 64 hex'le karışmasın diye satırı sabitliyoruz)
+DEPLOYED="$(echo "$OUT" | grep -i 'Deployed to' | grep -ioE '0x[a-fA-F0-9]{40}' | head -1)"
 if [ -n "$DEPLOYED" ]; then
   echo ""
   echo "✓ AgentGig deploy edildi: $DEPLOYED"

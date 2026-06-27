@@ -52,7 +52,9 @@ export async function createTaskAny(input: {
 export async function seedDemoAny(): Promise<string> {
   if (isChainMode()) {
     const { SEED_DEMO } = await import("./answers");
-    return chain.chainCreateTask({ title: SEED_DEMO.title, description: SEED_DEMO.description, reward: 10, demoMode: true });
+    // Testnet'te gerçek MON harcandığı için ödül AGENTGIG_DEMO_REWARD ile küçültülebilir.
+    const reward = Number(process.env.AGENTGIG_DEMO_REWARD ?? 10) || 10;
+    return chain.chainCreateTask({ title: SEED_DEMO.title, description: SEED_DEMO.description, reward, demoMode: true });
   }
   return mock.seedDemoTask().id;
 }

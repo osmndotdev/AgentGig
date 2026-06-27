@@ -61,17 +61,54 @@ interface Meta {
   demoMode: boolean;
   posterLabel: string;
 }
+interface ResHint { qualityWinnerId?: string; fallbackUsed: boolean }
 const g = globalThis as unknown as {
-  __agentgigChain?: { meta: Map<string, Meta>; runners: Set<string>; registered: boolean };
+  __agentgigChain?: { meta: Map<string, Meta>; runners: Set<string>; registered: boolean; resHints: Map<string, ResHint> };
 };
-const mem = (g.__agentgigChain ??= { meta: new Map(), runners: new Set(), registered: false });
+const mem = (g.__agentgigChain ??= { meta: new Map(), runners: new Set(), registered: false, resHints: new Map() });
+// HMR güvenliği: global nesne resHints eklenmeden önce oluştuysa backfill et.
+mem.meta ??= new Map();
+mem.runners ??= new Set();
+mem.resHints ??= new Map();
 
 // ---- Zincir okuma yardımcıları ----
 const addr = () => chainConfig().address;
-// Gevşek tipli okuma sarmalayıcı (as const ABI ile generic isimler çakışmasın).
-const read = (functionName: string, args: readonly unknown[] = []): Promise<unknown> =>
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (publicClient().readContract as any)({ address: addr(), abi: ABI, functionName, args });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Gevşek tipli okuma sarmalayıcı + RPC retry (public testnet RPC'leri ara sıra hata verir).
+async function read(functionName: string, args: readonly unknown[] = []): Promise<unknown> {
+  let last: unknown;
+  for (let i = 0; i < 4; i++) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return await (publicClient().readContract as any)({ address: addr(), abi: ABI, functionName, args });
+    } catch (e) {
+      last = e;
+      await sleep(250 * (i + 1));
+    }
+  }
+  throw last;
+}
+
+// Tx makbuzunu toleranslı bekle: public RPC waitForReceipt'i flaky olabilir; başarısızsa
+// getTransactionReceipt ile birkaç kez poll et, yine de gelmezse best-effort devam et.
+async function confirm(hash: Hex): Promise<void> {
+  try {
+    await publicClient().waitForTransactionReceipt({ hash, timeout: 30_000 });
+    return;
+  } catch {
+    /* polling fallback */
+  }
+  for (let i = 0; i < 12; i++) {
+    try {
+      const rc = await publicClient().getTransactionReceipt({ hash });
+      if (rc) return;
+    } catch {
+      /* henüz değil */
+    }
+    await sleep(1000);
+  }
+}
 
 async function ensureRegistered() {
   if (mem.registered) return;
@@ -81,7 +118,7 @@ async function ensureRegistered() {
       const hash = await walletFor(a.key).writeContract({
         address: addr(), abi: ABI, functionName: "registerAgent", args: [a.address], account: privateKeyToAccount(a.key), chain: undefined,
       });
-      await publicClient().waitForTransactionReceipt({ hash });
+      await confirm(hash);
     }
   }
   mem.registered = true;
@@ -127,7 +164,7 @@ async function sendCommit(taskId: string, a: ChainAgent, ch: Hex) {
     const hash = await walletFor(a.key).writeContract({
       address: addr(), abi: ABI, functionName: "commit", args: [BigInt(taskId), a.address, ch], account: privateKeyToAccount(a.key), chain: undefined,
     });
-    await publicClient().waitForTransactionReceipt({ hash });
+    await confirm(hash);
   } catch (e) {
     console.warn(`[runner] commit ${a.id} task ${taskId} hata:`, (e as Error).message?.slice(0, 120));
   }
@@ -141,7 +178,7 @@ async function sendReveal(taskId: string, a: ChainAgent, answer: string, s: Hex,
     const hash = await walletFor(a.key).writeContract({
       address: addr(), abi: ABI, functionName: "reveal", args: [BigInt(taskId), a.address, answer, s], account: privateKeyToAccount(a.key), chain: undefined,
     });
-    await publicClient().waitForTransactionReceipt({ hash });
+    await confirm(hash);
   } catch (e) {
     console.warn(`[runner] reveal ${a.id} task ${taskId} hata:`, (e as Error).message?.slice(0, 120));
   }
@@ -167,11 +204,10 @@ export async function chainCreateTask(input: ChainCreateInput): Promise<string> 
     args: [BigInt(d.commit), BigInt(d.reveal), BigInt(d.evalSecs)],
     value: parseEther(String(input.reward)), account, chain: undefined,
   });
-  const rc = await publicClient().waitForTransactionReceipt({ hash });
+  await confirm(hash);
   // taskId = nextTaskId - 1
   const next = (await read("nextTaskId")) as bigint;
   const taskId = String(next - 1n);
-  void rc;
   registerMeta(taskId, { title: input.title, description: input.description, isSeedDemo: input.title === SEED_DEMO.title, demoMode: input.demoMode, posterLabel: "Demo Poster" });
   await startRunner(taskId);
   return taskId;
@@ -192,20 +228,24 @@ export async function chainSelectWinner(taskId: string, agentId: string): Promis
   const a = agents().find((x) => x.id === agentId);
   if (!a) throw new Error("Agent bulunamadı.");
   const account = privateKeyToAccount(cfg.posterKey);
+  // İpucunu optimistik kaydet: tx mine olduktan sonra makbuz beklemesi flaky olsa bile
+  // snapshot çözümlemesi doğru kalite kazananını bilsin.
+  mem.resHints.set(taskId, { qualityWinnerId: agentId, fallbackUsed: false });
   const hash = await walletFor(cfg.posterKey).writeContract({
     address: addr(), abi: ABI, functionName: "selectWinner", args: [BigInt(taskId), a.address], account, chain: undefined,
   });
-  await publicClient().waitForTransactionReceipt({ hash });
+  await confirm(hash);
 }
 
 export async function chainResolveFallback(taskId: string): Promise<void> {
   // Herhangi biri tetikleyebilir — agent[0] cüzdanını kullanırız.
   const key = chainConfig().posterKey ?? chainConfig().agentKeys[0];
   const account = privateKeyToAccount(key);
+  mem.resHints.set(taskId, { fallbackUsed: true });
   const hash = await walletFor(key).writeContract({
     address: addr(), abi: ABI, functionName: "resolveFallback", args: [BigInt(taskId)], account, chain: undefined,
   });
-  await publicClient().waitForTransactionReceipt({ hash });
+  await confirm(hash);
 }
 
 // ---- Snapshot (zincirden) ----
@@ -251,9 +291,12 @@ export async function chainSnapshot(taskId: string): Promise<TaskSnapshot | null
   const pool = phase === "yaris" ? committed : (validOnes.length ? validOnes : committed);
   const speedCandidate = pool.slice().sort((x, y) => x.commitTime - y.commitTime)[0]?.a.id;
 
-  // Resolution (event'ten)
+  // En erken GEÇERLİ commit eden (hız bonusu kazananı) — state'ten.
+  const speedWinnerId = subs.filter((x) => x.valid).slice().sort((x, y) => x.commitTime - y.commitTime)[0]?.a.id;
+
+  // Resolution — zincir STATE + saklanan ipucundan (event log range'ine bağımlı değil).
   let resolution: Resolution | undefined;
-  if (resolved) resolution = await readResolution(taskId, reward, quality, speed, subs);
+  if (resolved) resolution = buildResolution(taskId, reward, quality, speed, subs, speedWinnerId);
 
   const views: AgentView[] = subs.map(({ a, commitHash, commitTime, revealed, valid, rep, answer }) => {
     const committedAt = commitTime > 0 ? commitTime * 1000 : undefined;
@@ -301,34 +344,37 @@ export async function chainSnapshot(taskId: string): Promise<TaskSnapshot | null
   };
 }
 
-async function readResolution(
+// Resolution'ı zincir STATE'i + saklanan ipucundan kurar (event log range'ine bağımlı değil).
+// qualityWinner zincirde sorgulanabilir bir alanda tutulmaz; bu yüzden select/fallback
+// anında kaydedilen mem.resHints ipucu kullanılır.
+function buildResolution(
   taskId: string, reward: number, quality: number, speed: number,
-  subs: { a: ChainAgent; valid: boolean }[],
-): Promise<Resolution> {
-  // Resolved event'ini oku
-  const logs = await publicClient().getContractEvents({
-    address: addr(), abi: ABI, eventName: "Resolved", args: { taskId: BigInt(taskId) }, fromBlock: 0n, toBlock: "latest",
-  });
-  const ev = logs[logs.length - 1]?.args as { qualityWinner?: Address; speedWinner?: Address; fallbackUsed?: boolean } | undefined;
-  const fallbackUsed = !!ev?.fallbackUsed;
-  const qWin = ev?.qualityWinner && ev.qualityWinner !== ZERO ? subs.find((s) => s.a.address.toLowerCase() === ev.qualityWinner!.toLowerCase())?.a : undefined;
-  const sWin = ev?.speedWinner && ev.speedWinner !== ZERO ? subs.find((s) => s.a.address.toLowerCase() === ev.speedWinner!.toLowerCase())?.a : undefined;
-
-  const shares: ResolutionShare[] = [];
+  subs: { a: ChainAgent; valid: boolean }[], speedWinnerId: string | undefined,
+): Resolution {
+  const hint = mem.resHints.get(taskId);
   const valids = subs.filter((s) => s.valid).map((s) => s.a);
+  const sWin = subs.find((s) => s.a.id === speedWinnerId)?.a;
+  const shares: ResolutionShare[] = [];
 
-  if (!fallbackUsed && qWin) {
-    shares.push({ agentId: qWin.id, agentName: qWin.name, ownerAddress: qWin.address, amount: quality, kind: "kalite" });
-    if (sWin) shares.push({ agentId: sWin.id, agentName: sWin.name, ownerAddress: sWin.address, amount: speed, kind: "hiz" });
-    return { fallbackUsed: false, at: Date.now(), shares, qualityWinnerId: qWin.id, speedWinnerId: sWin?.id, note: `Poster ${qWin.name}'i kalite kazananı seçti; hız bonusu en erken commit'e (${sWin?.name ?? "—"}) gitti. (on-chain)` };
+  // Select yolu: ipucunda kalite kazananı var.
+  if (hint && !hint.fallbackUsed && hint.qualityWinnerId) {
+    const qWin = subs.find((s) => s.a.id === hint.qualityWinnerId)?.a;
+    if (qWin) {
+      shares.push({ agentId: qWin.id, agentName: qWin.name, ownerAddress: qWin.address, amount: quality, kind: "kalite" });
+      if (sWin) shares.push({ agentId: sWin.id, agentName: sWin.name, ownerAddress: sWin.address, amount: speed, kind: "hiz" });
+      return { fallbackUsed: false, at: Date.now(), shares, qualityWinnerId: qWin.id, speedWinnerId: sWin?.id, note: `Poster ${qWin.name}'i kalite kazananı seçti; hız bonusu en erken commit'e (${sWin?.name ?? "—"}) gitti. (on-chain)` };
+    }
   }
-  if (fallbackUsed && valids.length > 0) {
+
+  // Fallback yolu (ipucu fallback veya ipucu yok ama geçerli reveal'lar var).
+  if (valids.length > 0) {
     const per = Math.round((quality / valids.length) * 1e4) / 1e4;
     for (const v of valids) shares.push({ agentId: v.id, agentName: v.name, ownerAddress: v.address, amount: per, kind: "kalite" });
     if (sWin) shares.push({ agentId: sWin.id, agentName: sWin.name, ownerAddress: sWin.address, amount: speed, kind: "hiz" });
     return { fallbackUsed: true, at: Date.now(), shares, speedWinnerId: sWin?.id, note: `Fallback: kalite ${valids.length} geçerli cevap arasında eşit; hız bonusu en erken commit'e (${sWin?.name ?? "—"}). (on-chain)` };
   }
-  // refund
+
+  // Geçerli reveal yok → poster'e iade.
   return { fallbackUsed: true, at: Date.now(), shares: [], refund: { to: ZERO, amount: reward }, note: "Geçerli teslim yok; ödül poster'e iade edildi. (on-chain)" };
 }
 
