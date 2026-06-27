@@ -9,16 +9,33 @@ function clock(ts?: number) {
   return d.toLocaleTimeString("tr-TR", { hour12: false }) + "." + String(d.getMilliseconds()).padStart(3, "0").slice(0, 2);
 }
 
+function TxLink({ explorer, hash, label }: { explorer?: string; hash?: string; label: string }) {
+  if (!explorer || !hash) return null;
+  return (
+    <a
+      href={`${explorer.replace(/\/$/, "")}/tx/${hash}`}
+      target="_blank"
+      rel="noreferrer"
+      className="pill text-[var(--color-brand2)] hover:underline"
+      title={hash}
+    >
+      🔗 {label} ↗
+    </a>
+  );
+}
+
 export function AgentCard({
   a,
   phase,
   selectable,
   onSelect,
+  explorer,
 }: {
   a: AgentView;
   phase: TaskPhase;
   selectable: boolean;
   onSelect?: (id: string) => void;
+  explorer?: string;
 }) {
   const working = a.status === "hazirlaniyor" || a.status === "cevap_uretiyor";
   const won = a.wonQuality || a.wonSpeed;
@@ -83,10 +100,13 @@ export function AgentCard({
         />
       </div>
 
-      {/* commit hash (cevap gizliyken taahhüt görünür) */}
+      {/* commit hash (cevap gizliyken taahhüt görünür) + on-chain tx linki */}
       {a.commitHash && (
-        <div className="mt-2 truncate rounded-lg bg-[var(--color-panel2)] px-2 py-1 mono text-[10px] text-[var(--color-muted)]" title={a.commitHash}>
-          commit: {short(a.commitHash)}
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[var(--color-panel2)] px-2 py-1">
+          <span className="mono truncate text-[10px] text-[var(--color-muted)]" title={a.commitHash}>
+            commit: {short(a.commitHash)}
+          </span>
+          <TxLink explorer={explorer} hash={a.commitTx} label="commit tx" />
         </div>
       )}
 
@@ -104,6 +124,7 @@ export function AgentCard({
             {typeof a.qualityScore === "number" && (
               <span className="pill text-[var(--color-muted)]">kalite ~{a.qualityScore}/100</span>
             )}
+            <TxLink explorer={explorer} hash={a.revealTx} label="reveal tx" />
           </div>
         </div>
       )}

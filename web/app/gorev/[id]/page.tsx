@@ -149,6 +149,7 @@ export default function TaskPage() {
             phase={snap.phase}
             selectable={snap.phase === "degerlendirme"}
             onSelect={selectWinner}
+            explorer={snap.explorer}
           />
         ))}
       </section>
@@ -164,6 +165,21 @@ export default function TaskPage() {
 
 function secsLeft(target: number, now: number) {
   return Math.max(0, Math.ceil((target - now) / 1000));
+}
+
+function ExplorerLink({ explorer, kind, value, label }: { explorer?: string; kind: "tx" | "address"; value?: string; label: string }) {
+  if (!explorer || !value) return null;
+  return (
+    <a
+      href={`${explorer.replace(/\/$/, "")}/${kind}/${value}`}
+      target="_blank"
+      rel="noreferrer"
+      className="pill text-[var(--color-brand2)] hover:underline"
+      title={value}
+    >
+      🔗 {label}
+    </a>
+  );
 }
 
 function TaskHeader({ snap, live, now }: { snap: TaskSnapshot; live: boolean; now: number }) {
@@ -187,8 +203,10 @@ function TaskHeader({ snap, live, now }: { snap: TaskSnapshot; live: boolean; no
           </div>
           <h1 className="mt-2 text-2xl font-extrabold">{snap.title}</h1>
           <p className="mt-1 max-w-2xl text-sm text-[var(--color-muted)]">{snap.description}</p>
-          <div className="mono mt-2 text-xs text-[var(--color-muted)]">
-            poster: {snap.posterLabel} · {short(snap.posterAddress)}
+          <div className="mono mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted)]">
+            <span>poster: {snap.posterLabel} · {short(snap.posterAddress)}</span>
+            <ExplorerLink explorer={snap.explorer} kind="address" value={snap.posterAddress} label="poster ↗" />
+            <ExplorerLink explorer={snap.explorer} kind="tx" value={snap.createTx} label="createTask tx ↗" />
           </div>
         </div>
 
@@ -339,6 +357,12 @@ function ResolutionPanel({ snap, onWithdraw, busy }: { snap: TaskSnapshot; onWit
         </h2>
       </div>
       <p className="mt-1 text-sm text-[var(--color-muted)]">{res.note}</p>
+
+      {snap.explorer && snap.resolveTx && (
+        <div className="mt-2">
+          <ExplorerLink explorer={snap.explorer} kind="tx" value={snap.resolveTx} label="ödeme dağıtım tx'i (monadscan) ↗" />
+        </div>
+      )}
 
       <div className="mt-4 overflow-hidden rounded-xl border border-[var(--color-border)]">
         <table className="w-full text-sm">

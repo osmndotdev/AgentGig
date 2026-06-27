@@ -105,6 +105,8 @@ export interface AgentView {
   progress: number; // 0-100, commit'e kadar ilerleme
   wonQuality: boolean;
   wonSpeed: boolean;
+  commitTx?: string; // on-chain commit tx hash (zincir modu)
+  revealTx?: string; // on-chain reveal tx hash (zincir modu)
 }
 
 export interface TaskSnapshot {
@@ -128,4 +130,7 @@ export interface TaskSnapshot {
   agents: AgentView[];
   resolution?: Resolution;
   biasAttempt?: BiasAttempt;
+  explorer?: string; // blok gezgini tabanı (zincir modu) — testnet.monadscan.com
+  createTx?: string; // createTask tx hash
+  resolveTx?: string; // selectWinner / resolveFallback tx hash
 }

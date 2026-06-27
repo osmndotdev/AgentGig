@@ -34,8 +34,9 @@ let _agents: ChainAgent[] | null = null;
 function agents(): ChainAgent[] {
   if (_agents) return _agents;
   const keys = chainConfig().agentKeys;
-  const fracs = [0.18, 0.62, 0.4]; // Alex erken, Betty geç, Carl orta
-  const reveals = [2, 4, 3];
+  // commit penceresinin ilk yarısında commit ederler → herkesin tx'i rahat mine olur.
+  const fracs = [0.12, 0.42, 0.27]; // Alex erken, Betty geç, Carl orta
+  const reveals = [2, 5, 3];
   _agents = keys.slice(0, 3).map((key, i) => {
     const p = DEMO_AGENTS[i];
     return {
@@ -62,14 +63,26 @@ interface Meta {
   posterLabel: string;
 }
 interface ResHint { qualityWinnerId?: string; fallbackUsed: boolean }
+// taskId bazında tx hash'leri (monadscan linkleri için).
+interface TaskTx { create?: string; resolve?: string; commits: Record<string, string>; reveals: Record<string, string> }
 const g = globalThis as unknown as {
-  __agentgigChain?: { meta: Map<string, Meta>; runners: Set<string>; registered: boolean; resHints: Map<string, ResHint> };
+  __agentgigChain?: {
+    meta: Map<string, Meta>; runners: Set<string>; registered: boolean;
+    resHints: Map<string, ResHint>; txs: Map<string, TaskTx>;
+  };
 };
-const mem = (g.__agentgigChain ??= { meta: new Map(), runners: new Set(), registered: false, resHints: new Map() });
-// HMR güvenliği: global nesne resHints eklenmeden önce oluştuysa backfill et.
+const mem = (g.__agentgigChain ??= { meta: new Map(), runners: new Set(), registered: false, resHints: new Map(), txs: new Map() });
+// HMR güvenliği: global nesne yeni alanlar eklenmeden önce oluştuysa backfill et.
 mem.meta ??= new Map();
 mem.runners ??= new Set();
 mem.resHints ??= new Map();
+mem.txs ??= new Map();
+
+function taskTx(taskId: string): TaskTx {
+  let t = mem.txs.get(taskId);
+  if (!t) { t = { commits: {}, reveals: {} }; mem.txs.set(taskId, t); }
+  return t;
+}
 
 // ---- Zincir okuma yardımcıları ----
 const addr = () => chainConfig().address;
@@ -152,35 +165,53 @@ async function startRunner(taskId: string) {
     const commitAt = now + Math.max(800, commitWindow * a.commitFrac);
     const revealAt = commitDeadline + a.revealDelaySec * 1000;
 
-    setTimeout(() => void sendCommit(taskId, a, ch), Math.max(0, commitAt - Date.now()));
-    setTimeout(() => void sendReveal(taskId, a, ans, s, revealDeadline), Math.max(0, revealAt - Date.now()));
+    setTimeout(() => void sendCommit(taskId, a, ch, commitDeadline), Math.max(0, commitAt - Date.now()));
+    setTimeout(() => void sendReveal(taskId, a, ans, s, commitDeadline, revealDeadline), Math.max(0, revealAt - Date.now()));
   }
 }
 
-async function sendCommit(taskId: string, a: ChainAgent, ch: Hex) {
-  try {
-    const sub = (await read("submissions", [BigInt(taskId), a.address])) as readonly [Hex, bigint, bigint, boolean, boolean];
-    if (sub[1] !== 0n) return; // zaten commit
-    const hash = await walletFor(a.key).writeContract({
-      address: addr(), abi: ABI, functionName: "commit", args: [BigInt(taskId), a.address, ch], account: privateKeyToAccount(a.key), chain: undefined,
-    });
-    await confirm(hash);
-  } catch (e) {
-    console.warn(`[runner] commit ${a.id} task ${taskId} hata:`, (e as Error).message?.slice(0, 120));
+async function readSub(taskId: string, agent: Address) {
+  return (await read("submissions", [BigInt(taskId), agent])) as readonly [Hex, bigint, bigint, boolean, boolean];
+}
+
+// Commit'i pencere kapanana kadar TEKRAR DENEYEREK gönderir (testnet RPC flaky olabilir;
+// bir agent'ın commit'i kaybolursa demo bozulmasın). Zincir state'inden teyit eder.
+async function sendCommit(taskId: string, a: ChainAgent, ch: Hex, commitDeadline: number) {
+  while (Date.now() < commitDeadline - 3000) {
+    try {
+      if ((await readSub(taskId, a.address))[1] !== 0n) return; // commit landed
+      const hash = await walletFor(a.key).writeContract({
+        address: addr(), abi: ABI, functionName: "commit", args: [BigInt(taskId), a.address, ch], account: privateKeyToAccount(a.key), chain: undefined,
+      });
+      taskTx(taskId).commits[a.id] = hash;
+      await confirm(hash);
+      if ((await readSub(taskId, a.address))[1] !== 0n) return; // teyit
+    } catch (e) {
+      console.warn(`[runner] commit ${a.id} #${taskId} retry:`, (e as Error).message?.slice(0, 80));
+    }
+    await sleep(1500);
   }
 }
 
-async function sendReveal(taskId: string, a: ChainAgent, answer: string, s: Hex, revealDeadline: number) {
-  try {
-    if (Date.now() > revealDeadline) return; // pencere kaçtı
-    const sub = (await read("submissions", [BigInt(taskId), a.address])) as readonly [Hex, bigint, bigint, boolean, boolean];
-    if (sub[1] === 0n || sub[3]) return; // commit yok ya da zaten reveal
-    const hash = await walletFor(a.key).writeContract({
-      address: addr(), abi: ABI, functionName: "reveal", args: [BigInt(taskId), a.address, answer, s], account: privateKeyToAccount(a.key), chain: undefined,
-    });
-    await confirm(hash);
-  } catch (e) {
-    console.warn(`[runner] reveal ${a.id} task ${taskId} hata:`, (e as Error).message?.slice(0, 120));
+// Reveal'i (commitDeadline, revealDeadline] penceresinde tekrar deneyerek gönderir.
+async function sendReveal(taskId: string, a: ChainAgent, answer: string, s: Hex, commitDeadline: number, revealDeadline: number) {
+  // commit penceresinin tam kapanmasını bekle (reveal yalnızca > commitDeadline kabul edilir).
+  while (Date.now() <= commitDeadline + 500) await sleep(500);
+  while (Date.now() < revealDeadline - 2500) {
+    try {
+      const sub = await readSub(taskId, a.address);
+      if (sub[1] === 0n) { await sleep(1500); continue; } // commit yok → bekle
+      if (sub[3]) return; // zaten reveal
+      const hash = await walletFor(a.key).writeContract({
+        address: addr(), abi: ABI, functionName: "reveal", args: [BigInt(taskId), a.address, answer, s], account: privateKeyToAccount(a.key), chain: undefined,
+      });
+      taskTx(taskId).reveals[a.id] = hash;
+      await confirm(hash);
+      if ((await readSub(taskId, a.address))[3]) return; // teyit
+    } catch (e) {
+      console.warn(`[runner] reveal ${a.id} #${taskId} retry:`, (e as Error).message?.slice(0, 80));
+    }
+    await sleep(1500);
   }
 }
 
@@ -208,6 +239,7 @@ export async function chainCreateTask(input: ChainCreateInput): Promise<string> 
   // taskId = nextTaskId - 1
   const next = (await read("nextTaskId")) as bigint;
   const taskId = String(next - 1n);
+  taskTx(taskId).create = hash;
   registerMeta(taskId, { title: input.title, description: input.description, isSeedDemo: input.title === SEED_DEMO.title, demoMode: input.demoMode, posterLabel: "Demo Poster" });
   await startRunner(taskId);
   return taskId;
@@ -234,6 +266,7 @@ export async function chainSelectWinner(taskId: string, agentId: string): Promis
   const hash = await walletFor(cfg.posterKey).writeContract({
     address: addr(), abi: ABI, functionName: "selectWinner", args: [BigInt(taskId), a.address], account, chain: undefined,
   });
+  taskTx(taskId).resolve = hash;
   await confirm(hash);
 }
 
@@ -245,6 +278,7 @@ export async function chainResolveFallback(taskId: string): Promise<void> {
   const hash = await walletFor(key).writeContract({
     address: addr(), abi: ABI, functionName: "resolveFallback", args: [BigInt(taskId)], account, chain: undefined,
   });
+  taskTx(taskId).resolve = hash;
   await confirm(hash);
 }
 
@@ -298,6 +332,7 @@ export async function chainSnapshot(taskId: string): Promise<TaskSnapshot | null
   let resolution: Resolution | undefined;
   if (resolved) resolution = buildResolution(taskId, reward, quality, speed, subs, speedWinnerId);
 
+  const tx = mem.txs.get(taskId);
   const views: AgentView[] = subs.map(({ a, commitHash, commitTime, revealed, valid, rep, answer }) => {
     const committedAt = commitTime > 0 ? commitTime * 1000 : undefined;
     const revealClosed = now >= revealDeadline;
@@ -328,6 +363,7 @@ export async function chainSnapshot(taskId: string): Promise<TaskSnapshot | null
       isSpeedCandidate: speedCandidate === a.id,
       reputation: rep, qualityScore: revealed ? a.qualityScore : undefined,
       progress, wonQuality, wonSpeed,
+      commitTx: tx?.commits[a.id], revealTx: tx?.reveals[a.id],
     };
   });
 
@@ -341,6 +377,8 @@ export async function chainSnapshot(taskId: string): Promise<TaskSnapshot | null
     commitDeadline, revealDeadline, evalDeadline,
     fallbackAvailable: !resolved && now >= evalDeadline,
     agents: views, resolution,
+    explorer: chainConfig().explorer,
+    createTx: tx?.create, resolveTx: tx?.resolve,
   };
 }
 
