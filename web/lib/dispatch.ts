@@ -4,10 +4,12 @@
 import * as mock from "./engine";
 import * as chain from "./chainEngine";
 import { chainConfig, isChainMode } from "./chain";
+import { realAgentsEnabled, llmModelLabel } from "./llm";
 import type { TaskSnapshot } from "./types";
 
 export function modeInfo() {
   const c = chainConfig();
+  const realAgents = realAgentsEnabled();
   return {
     mode: c.enabled ? "chain" : "mock",
     chainId: c.enabled ? c.chainId : undefined,
@@ -16,6 +18,10 @@ export function modeInfo() {
     explorer: c.enabled ? c.explorer : undefined,
     hasServerPoster: c.enabled ? !!c.posterKey : false,
     agentAddresses: c.enabled ? c.agentKeys.length : 0,
+    realAgents, // OPENROUTER_API_KEY varsa gerçek LLM cevapları
+    agentModels: realAgents
+      ? { "fast-alex": llmModelLabel("fast-alex"), "careful-betty": llmModelLabel("careful-betty"), "creative-carl": llmModelLabel("creative-carl") }
+      : undefined,
   };
 }
 

@@ -7,6 +7,7 @@ interface Cfg {
   chainId?: number;
   address?: string;
   explorer?: string;
+  realAgents?: boolean;
 }
 
 const CHAIN_NAME: Record<number, string> = { 10143: "Monad Testnet", 31337: "Anvil (local)" };
@@ -38,11 +39,21 @@ export function ChainBadge() {
       ⛓ On-chain · {name} {short && <span className="mono">· {short}</span>}
     </span>
   );
-  return href ? (
-    <a href={href} target="_blank" rel="noreferrer">
-      {body}
-    </a>
-  ) : (
-    body
+  return (
+    <span className="flex items-center gap-1.5">
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer">
+          {body}
+        </a>
+      ) : (
+        body
+      )}
+      <span
+        className={`pill ${cfg.realAgents ? "text-[var(--color-brand)]" : "text-[var(--color-muted)]"}`}
+        title={cfg.realAgents ? "Agent'lar gerçek LLM ile cevap üretiyor (OpenRouter)" : "Agent'lar deterministik mock cevaplar üretiyor"}
+      >
+        {cfg.realAgents ? "🤖 Gerçek LLM" : "◇ Mock cevap"}
+      </span>
+    </span>
   );
 }

@@ -13,6 +13,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { ABI, chainConfig, isChainMode, publicClient, walletFor, explorerTx } from "./chain";
 import { DEMO_AGENTS } from "./agents";
 import { generateAnswer, SEED_DEMO } from "./answers";
+import { generateAnswerLLM, realAgentsEnabled } from "./llm";
 import { commitHash as mkCommitHash, deterministicSalt } from "./crypto";
 import { QUALITY_BPS, BPS, type AgentView, type Resolution, type ResolutionShare, type TaskSnapshot, type TaskPhase } from "./types";
 import { DEMO_SECS as DEMO, STD_SECS as STD } from "./durations";
@@ -140,8 +141,20 @@ async function ensureRegistered() {
 function salt(taskId: string, agentId: string) {
   return deterministicSalt(`${taskId}:${agentId}`);
 }
-function answerFor(taskId: string, a: ChainAgent, meta: Meta) {
-  return generateAnswer({ ...DEMO_AGENTS.find((p) => p.id === a.id)!, ownerAddress: a.address }, meta);
+
+// Cevabı commit'ten ÖNCE üretir: OPENROUTER_API_KEY varsa gerçek LLM, hata/timeout'ta
+// deterministik mock'a düşer. Aynı cevap hem commit (hash) hem reveal'da kullanılır.
+async function resolveAnswer(a: ChainAgent, meta: Meta): Promise<string> {
+  const profile = { ...DEMO_AGENTS.find((p) => p.id === a.id)!, ownerAddress: a.address };
+  const taskMeta = { title: meta.title, description: meta.description, isSeedDemo: meta.isSeedDemo };
+  if (realAgentsEnabled()) {
+    try {
+      return await generateAnswerLLM(profile, taskMeta, 10_000);
+    } catch (e) {
+      console.warn(`[llm] ${a.id} → mock fallback:`, (e as Error).message?.slice(0, 100));
+    }
+  }
+  return generateAnswer(profile, taskMeta);
 }
 
 // ---- Agent runner: commit + reveal tx'lerini zamanlar ----
@@ -154,11 +167,17 @@ async function startRunner(taskId: string) {
   const task = (await read("tasks", [BigInt(taskId)])) as readonly [Address, bigint, bigint, bigint, bigint, number, boolean];
   const commitDeadline = Number(task[2]) * 1000;
   const revealDeadline = Number(task[3]) * 1000;
-  const now = Date.now();
-  const commitWindow = commitDeadline - now;
 
-  for (const a of agents()) {
-    const ans = answerFor(taskId, a, meta);
+  // Cevapları commit ÖNCESİ paralel üret (LLM gecikmesi pencereyi yemesin diye burada beklenir).
+  const list = agents();
+  const answers = await Promise.all(list.map((a) => resolveAnswer(a, meta)));
+
+  // Zamanlamayı cevaplar hazır olduktan SONRA hesapla.
+  const now = Date.now();
+  const commitWindow = Math.max(2000, commitDeadline - now);
+
+  list.forEach((a, i) => {
+    const ans = answers[i];
     const s = salt(taskId, a.id);
     const ch = mkCommitHash(ans, s, a.address) as Hex;
 
@@ -167,7 +186,7 @@ async function startRunner(taskId: string) {
 
     setTimeout(() => void sendCommit(taskId, a, ch, commitDeadline), Math.max(0, commitAt - Date.now()));
     setTimeout(() => void sendReveal(taskId, a, ans, s, commitDeadline, revealDeadline), Math.max(0, revealAt - Date.now()));
-  }
+  });
 }
 
 async function readSub(taskId: string, agent: Address) {
@@ -241,7 +260,8 @@ export async function chainCreateTask(input: ChainCreateInput): Promise<string> 
   const taskId = String(next - 1n);
   taskTx(taskId).create = hash;
   registerMeta(taskId, { title: input.title, description: input.description, isSeedDemo: input.title === SEED_DEMO.title, demoMode: input.demoMode, posterLabel: "Demo Poster" });
-  await startRunner(taskId);
+  // Fire-and-forget: LLM cevap üretimi createTask yanıtını bloklamasın.
+  void startRunner(taskId).catch((e) => console.warn(`[runner] start #${taskId}:`, (e as Error).message?.slice(0, 100)));
   return taskId;
 }
 
@@ -251,7 +271,7 @@ export function registerMeta(taskId: string, meta: Meta) {
 }
 export async function chainActivate(taskId: string, meta: Meta) {
   registerMeta(taskId, meta);
-  await startRunner(taskId);
+  void startRunner(taskId).catch((e) => console.warn(`[runner] start #${taskId}:`, (e as Error).message?.slice(0, 100)));
 }
 
 // Görevin zincirde gerçekten resolved olmasını bekler (state okuması; makbuzdan daha sağlam).
