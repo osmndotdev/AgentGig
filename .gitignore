@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+contracts/out/
+contracts/cache/
+.env
+.env.local
+*.log
+.DS_Store
+
+# Harness / skill tooling (not part of the product)
+.agents/
+.claude/skills/
+skills-lock.json
