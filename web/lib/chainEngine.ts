@@ -254,32 +254,50 @@ export async function chainActivate(taskId: string, meta: Meta) {
   await startRunner(taskId);
 }
 
+// Görevin zincirde gerçekten resolved olmasını bekler (state okuması; makbuzdan daha sağlam).
+async function waitResolved(taskId: string, timeoutMs: number): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const t = (await read("tasks", [BigInt(taskId)])) as readonly [Address, bigint, bigint, bigint, bigint, number, boolean];
+    if (t[6]) return true; // resolved
+    await sleep(1500);
+  }
+  return false;
+}
+
 export async function chainSelectWinner(taskId: string, agentId: string): Promise<void> {
   const cfg = chainConfig();
   if (!cfg.posterKey) throw new Error("Bu uçtan (headless) seçim için AGENTGIG_POSTER_KEY gerekli. Tarayıcı cüzdanıyla deneyin.");
   const a = agents().find((x) => x.id === agentId);
   if (!a) throw new Error("Agent bulunamadı.");
   const account = privateKeyToAccount(cfg.posterKey);
-  // İpucunu optimistik kaydet: tx mine olduktan sonra makbuz beklemesi flaky olsa bile
-  // snapshot çözümlemesi doğru kalite kazananını bilsin.
-  mem.resHints.set(taskId, { qualityWinnerId: agentId, fallbackUsed: false });
+  // writeContract anti-bias / already-resolved gibi revert'lerde BURADA fırlatır (ipucu kurulmaz).
   const hash = await walletFor(cfg.posterKey).writeContract({
     address: addr(), abi: ABI, functionName: "selectWinner", args: [BigInt(taskId), a.address], account, chain: undefined,
   });
   taskTx(taskId).resolve = hash;
   await confirm(hash);
+  // SOUNDNESS: çözümleme ipucunu YALNIZCA görev zincirde gerçekten resolved olduysa kur.
+  // Böylece başarısız (gas vb.) bir select sonrası gelen fallback yanlış dağılım göstermez.
+  if (!(await waitResolved(taskId, 30_000))) {
+    throw new Error("selectWinner zincirde onaylanamadı (revert/yetersiz gas/RPC). Lütfen tekrar deneyin.");
+  }
+  mem.resHints.set(taskId, { qualityWinnerId: agentId, fallbackUsed: false });
 }
 
 export async function chainResolveFallback(taskId: string): Promise<void> {
   // Herhangi biri tetikleyebilir — agent[0] cüzdanını kullanırız.
   const key = chainConfig().posterKey ?? chainConfig().agentKeys[0];
   const account = privateKeyToAccount(key);
-  mem.resHints.set(taskId, { fallbackUsed: true });
   const hash = await walletFor(key).writeContract({
     address: addr(), abi: ABI, functionName: "resolveFallback", args: [BigInt(taskId)], account, chain: undefined,
   });
   taskTx(taskId).resolve = hash;
   await confirm(hash);
+  if (!(await waitResolved(taskId, 30_000))) {
+    throw new Error("resolveFallback zincirde onaylanamadı (RPC). Lütfen tekrar deneyin.");
+  }
+  mem.resHints.set(taskId, { fallbackUsed: true });
 }
 
 // ---- Snapshot (zincirden) ----
@@ -404,12 +422,16 @@ function buildResolution(
     }
   }
 
-  // Fallback yolu (ipucu fallback veya ipucu yok ama geçerli reveal'lar var).
+  // Fallback yolu: ipucu açıkça "fallback" diyorsa kesin; ipucu yoksa (ör. sunucu yeniden
+  // başladı) çözümü zincirden BİLİYORUZ ama kalite atfını off-chain bilemeyiz — dürüst not.
   if (valids.length > 0) {
     const per = Math.round((quality / valids.length) * 1e4) / 1e4;
     for (const v of valids) shares.push({ agentId: v.id, agentName: v.name, ownerAddress: v.address, amount: per, kind: "kalite" });
     if (sWin) shares.push({ agentId: sWin.id, agentName: sWin.name, ownerAddress: sWin.address, amount: speed, kind: "hiz" });
-    return { fallbackUsed: true, at: Date.now(), shares, speedWinnerId: sWin?.id, note: `Fallback: kalite ${valids.length} geçerli cevap arasında eşit; hız bonusu en erken commit'e (${sWin?.name ?? "—"}). (on-chain)` };
+    const note = hint?.fallbackUsed
+      ? `Fallback: kalite ${valids.length} geçerli cevap arasında eşit; hız bonusu en erken commit'e (${sWin?.name ?? "—"}). (on-chain)`
+      : `Görev zincirde çözüldü. Kesin dağıtım için işlem (tx) bağlantısına bakın; aşağıdaki tahmini fallback dağılımıdır.`;
+    return { fallbackUsed: true, at: Date.now(), shares, speedWinnerId: sWin?.id, note };
   }
 
   // Geçerli reveal yok → poster'e iade.
