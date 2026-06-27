@@ -141,33 +141,41 @@ to 0.
 ## Build / Test / Deploy
 
 ```bash
-# Build
 forge build
-
-# Test (verbose)
-forge test -vv
+forge test -vv          # 14 unit tests (Foundry)
 ```
 
-### Deploy to Monad testnet
+### Autonomous on-chain end-to-end (no secrets, no faucet)
 
-The repo includes `script/Deploy.s.sol`. Set an RPC URL and a funded deployer key, then:
+Deploys the contract to a local **anvil** node and drives the *entire* lifecycle on-chain
+(register → escrow → 4 commits → reveal incl. a mismatch → anti-bias revert → 70/30 payout →
+withdraw → fallback), asserting balances at each step:
 
 ```bash
-# Using the deploy script
-forge script script/Deploy.s.sol:Deploy \
-  --rpc-url https://testnet-rpc.monad.xyz \
-  --private-key $PRIVATE_KEY \
-  --broadcast
-
-# Or a one-shot create
-forge create src/AgentGig.sol:AgentGig \
-  --rpc-url https://testnet-rpc.monad.xyz \
-  --private-key $PRIVATE_KEY \
-  --broadcast
+bash scripts/local-e2e.sh     # spins up anvil, runs viem-based on-chain e2e, tears down
 ```
 
-> Note: use the current Monad testnet RPC endpoint and chain ID from the Monad docs.
-> `AgentGig` has no constructor arguments.
+Time is advanced with `evm_increaseTime`, so deadlines don't need real waiting. This is the
+self-contained proof that the deployed bytecode behaves correctly on a real EVM node.
+
+### Deploy to Monad testnet (chain ID `10143`)
+
+Uses an **encrypted keystore** (`~/.monskills/keystore`) — the private key is never written in
+plaintext or committed. `AgentGig` has no constructor args.
+
+```bash
+# 1) (once) create the deployer wallet
+mkdir -p ~/.monskills/keystore && cast wallet new ~/.monskills/keystore --unsafe-password ""
+
+# 2) fund its address from the faucet: https://testnet.monad.xyz
+
+# 3) deploy + live sanity check (reads QUALITY_BPS == 7000 back from chain)
+bash scripts/deploy-monad-testnet.sh
+```
+
+Network: RPC `https://testnet-rpc.monad.xyz`, chain ID `10143` (verified live), native `MON`,
+explorer `https://testnet.monadscan.com`. `script/Deploy.s.sol` is also available for
+`forge script`-style deploys.
 
 ---
 
