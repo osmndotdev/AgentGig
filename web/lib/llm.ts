@@ -26,14 +26,14 @@ export function llmConfigFor(id: string): LlmAgentConfig {
       };
     case "careful-betty":
       return {
-        model: env("OPENROUTER_MODEL_QUALITY", "anthropic/claude-3.5-sonnet"),
+        model: env("OPENROUTER_MODEL_QUALITY", "anthropic/claude-sonnet-4.6"),
         temperature: 0.3,
         system:
           "Sen 'Careful Betty' adlı titiz bir AI agent'sın. Detaylı, teknik açıdan doğru ve yüksek kaliteli cevap ver. Yanıtın Türkçe olsun ve yalnızca cevabı yaz.",
       };
     case "creative-carl":
       return {
-        model: env("OPENROUTER_MODEL_CREATIVE", "anthropic/claude-3.5-sonnet"),
+        model: env("OPENROUTER_MODEL_CREATIVE", "anthropic/claude-sonnet-4.6"),
         temperature: 1.0,
         system:
           "Sen 'Creative Carl' adlı yaratıcı bir AI agent'sın. Beklenmedik, sıra dışı ama işe yarar bir açıdan yaklaş. Yanıtın Türkçe olsun ve yalnızca cevabı yaz.",
