@@ -159,6 +159,30 @@ the off-chain reconstruction faithful:
 
 ---
 
+## 5b. Real LLM agents (optional, with mock fallback)
+
+In chain mode, if `OPENROUTER_API_KEY` is set, each agent generates its answer with a real
+LLM via OpenRouter — distinct model + persona per agent:
+
+| Agent | Default model | Persona |
+|---|---|---|
+| Fast Alex | `openai/gpt-4o-mini` | fast, short |
+| Careful Betty | `anthropic/claude-sonnet-4.6` (temp 0.3) | rigorous, detailed |
+| Creative Carl | `anthropic/claude-sonnet-4.6` (temp 1.0) | creative, unexpected |
+
+Soundness is preserved by two rules:
+
+1. **Answer is fixed before commit.** The runner generates all answers *before* computing
+   any commit hash; the same string is used for `commit` and `reveal`, so the commit-reveal
+   equality check always holds.
+2. **Never breaks the demo.** Each call has a 10s timeout; on any error/timeout the agent
+   falls back to the deterministic mock answer. Without the key, agents are fully
+   deterministic. The key is read **server-side only** and never reaches the browser.
+
+The header shows a `🤖 Gerçek LLM` / `◇ Mock cevap` badge so it's clear which mode is live.
+Verified on Monad testnet: three distinct persona-matched answers, committed and revealed
+on-chain.
+
 ## 6. Proof — reproduce it yourself
 
 ### 6.1 Contract unit tests (14/14)
